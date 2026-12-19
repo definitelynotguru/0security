@@ -3,11 +3,11 @@ title: Replicas and a shared database
 description: Run several server replicas that share one PostgreSQL database for coordination (preview, enterprise license).
 ---
 
-Preview. Replicas share coordination, not data: do not use them for production availability yet. Use one replica ([Server mode](/server-mode/)).
+Preview. Replicas share coordination and account data, not findings: do not use them for production availability yet. Use one replica ([Server mode](/server-mode/)).
 
-Shared in the database: the scheduler role (one replica starts Sentinel triggers), the job queue (nothing enqueues work yet) and readiness (`/readyz` is 503 without the database).
+Shared in the database: the scheduler role (one replica starts Sentinel triggers), the job queue (nothing enqueues work yet), readiness (`/readyz` is 503 without the database), sign-in sessions and their in-flight state, team accounts, SCIM tokens, the audit log, findings API keys, collaboration rooms and webhook secrets.
 
-Not shared (each replica's volume): findings, scans, reports, Threads, accounts, SCIM tokens, API keys, the audit log, Sentinels and sign-in sessions.
+Not shared (each replica's volume): findings, scans, reports, Threads, Sentinels and their triggers.
 
 ## Requirements
 

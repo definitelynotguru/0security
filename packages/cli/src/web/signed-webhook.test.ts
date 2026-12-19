@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSecurityWorkflowTemplate } from "@0/engine/shared";
-import { SecurityWorkflowStore } from "@0/engine/storage";
+import { FileWebhookSecretBackend, SecurityWorkflowStore } from "@0/engine/storage";
 import { configureAudit } from "./audit.js";
 import { handleWebhookConsoleRequest, verifySignature } from "./github-webhook.js";
 import { isSignedWebhookExemption } from "./privileged-routes.js";
@@ -96,8 +96,8 @@ async function fixture(options: { maxBody?: number; deliver?: SignedWebhookDispa
   const dir = mkdtempSync(join(tmpdir(), "zero-signed-webhook-"));
   dirs.push(dir);
   configureAudit(join(dir, "audit.db"));
-  const secrets = new SignedWebhookSecrets(dir, () => clock);
-  const secret = secrets.rotate(ID);
+  const secrets = new SignedWebhookSecrets(new FileWebhookSecretBackend(dir), () => clock);
+  const secret = await secrets.rotate(ID);
   const delivered: Array<{ id: string; key: string; fields: Record<string, string | number> }> = [];
   const receiver = new SignedWebhookReceiver({
     secrets, now: () => clock, ...(options.maxBody ? { maxBodyBytes: options.maxBody } : {}),
@@ -218,23 +218,23 @@ describe("receiver", () => {
 });
 
 describe("secret endpoint", () => {
-  it("returns a secret once, refuses unknown triggers and says when server mode is off", () => {
+  it("returns a secret once, refuses unknown triggers and says when server mode is off", async () => {
     const dir = mkdtempSync(join(tmpdir(), "zero-signed-secret-"));
     dirs.push(dir);
-    const secrets = new SignedWebhookSecrets(dir);
+    const secrets = new SignedWebhookSecrets(new FileWebhookSecretBackend(dir));
     const signed = { secrets, isWebhookTrigger: (id: string) => id === ID, baseUrl: "https://zero.example.com" };
     const path = `github/webhook/triggers/${ID}/secret`;
-    const first = handleWebhookConsoleRequest(path, "POST", { signed })!;
+    const first = (await handleWebhookConsoleRequest(path, "POST", { signed }))!;
     expect(first.status).toBe(200);
     const body = first.data as { secret: string; webhook: { url: string; configured: boolean } };
     expect(body.secret).toMatch(/^[0-9a-f]{64}$/);
     expect(body.webhook).toMatchObject({ url: `https://zero.example.com/api/webhooks/trigger/${ID}`, configured: true });
-    const status = handleWebhookConsoleRequest(path, "GET", { signed })!;
+    const status = (await handleWebhookConsoleRequest(path, "GET", { signed }))!;
     expect(JSON.stringify(status.data)).not.toContain(body.secret);
-    expect(handleWebhookConsoleRequest(`github/webhook/triggers/11111111-2222-4333-8444-555555555555/secret`, "POST", { signed })!.status).toBe(404);
-    expect(handleWebhookConsoleRequest(path, "POST", {})!.status).toBe(409);
-    expect(handleWebhookConsoleRequest(path, "DELETE", { signed })!.status).toBe(405);
-    expect(readFileSync(secrets.status(ID).configured ? join(dir, `signed-webhook-${ID}.json`) : "/dev/null", "utf8")).toContain(body.secret);
+    expect((await handleWebhookConsoleRequest(`github/webhook/triggers/11111111-2222-4333-8444-555555555555/secret`, "POST", { signed }))!.status).toBe(404);
+    expect((await handleWebhookConsoleRequest(path, "POST", {}))!.status).toBe(409);
+    expect((await handleWebhookConsoleRequest(path, "DELETE", { signed }))!.status).toBe(405);
+    expect(readFileSync((await secrets.status(ID)).configured ? join(dir, `signed-webhook-${ID}.json`) : "/dev/null", "utf8")).toContain(body.secret);
   });
 });
 
